@@ -1,0 +1,265 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum ApplicationStatus {
+  PROSPECT
+  APPLIED
+  GENERATED
+  SUBMITTING
+  SUBMITTED
+  INTERVIEWING
+  REJECTED
+  OFFER
+  FAILED
+}
+
+enum MessageCategory {
+  INTERVIEW
+  REJECTION
+  FOLLOW_UP
+  OTHER
+}
+
+enum Sentiment {
+  POSITIVE
+  NEGATIVE
+  NEUTRAL
+}
+
+enum TransactionType {
+  DEBIT
+  CREDIT
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          Role      @default(USER)
+  accounts      Account[]
+  sessions      Session[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  credits         Int     @default(50)
+  apiToken        String? @unique
+  ghostModeActive Boolean @default(false)
+  scoutingQuery   String?
+  fullAutoMode    Boolean @default(false)
+  minMatchScore   Int     @default(80)
+
+  resumes      Resume[]
+  applications Application[]
+  messages     Message[]
+  portfolio    Portfolio?
+  transactions CreditTransaction[]
+}
+
+model CreditTransaction {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id])
+  amount      Int
+  type        TransactionType
+  description String?
+  createdAt   DateTime        @default(now())
+
+  @@index([userId])
+}
+
+model Portfolio {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  slug      String   @unique
+  theme     String   @default("modern")
+  title     String?
+  bio       String?
+  sections  String? // JSON for projects/experience
+  published Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Resume {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  fileUrl    String?
+  content    String // JSON string of parsed content (analysis)
+  rawContent String // Raw resume text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  applications Application[]
+}
+
+model Company {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  logoUrl     String?
+  website     String?
+  description String?
+
+  jobs      Job[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+}
+
+model Job {
+  id           String   @id @default(cuid())
+  title        String
+  companyName  String // Kept for backward compatibility/simplicity in scouting
+  companyId    String?
+  company      Company? @relation(fields: [companyId], references: [id])
+  location     String?
+  description  String
+  platform     String?
+  url          String?
+  salary       String?
+  isDiscovered Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  applications Application[]
+
+  @@index([companyId])
+  @@index([platform])
+}
+
+model Application {
+  id       String            @id @default(cuid())
+  userId   String
+  user     User              @relation(fields: [userId], references: [id])
+  jobId    String
+  job      Job               @relation(fields: [jobId], references: [id])
+  resumeId String
+  resume   Resume            @relation(fields: [resumeId], references: [id])
+  status   ApplicationStatus @default(APPLIED)
+
+  // AI Generated Content
+  matchScore     Int?
+  reasoning      String?
+  pitch          String?
+  coverLetter    String?
+  matchingSkills String? // JSON array
+  missingSkills  String? // JSON array
+
+  // Salary & Negotiation
+  salaryBenchmark   String? // JSON object
+  negotiationScript String? // Markdown
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages   Message[]
+  interviews Interview[]
+
+  @@unique([userId, jobId])
+  @@index([status])
+}
+
+model Interview {
+  id            String      @id @default(cuid())
+  applicationId String
+  application   Application @relation(fields: [applicationId], references: [id])
+
+  status   String  @default("STARTED") // STARTED, COMPLETED
+  score    Int?
+  feedback String?
+
+  questions InterviewQuestion[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model InterviewQuestion {
+  id          String    @id @default(cuid())
+  interviewId String
+  interview   Interview @relation(fields: [interviewId], references: [id])
+
+  question String
+  answer   String?
+  feedback String?
+  score    Int?
+
+  createdAt DateTime @default(now())
+}
+
+model Message {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id])
+  applicationId String?
+  application   Application? @relation(fields: [applicationId], references: [id])
+
+  subject     String
+  sender      String
+  content     String
+  category    MessageCategory
+  sentiment   Sentiment?
+  meetingDate DateTime?
+  meetingLink String?
+
+  receivedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([category])
+}
